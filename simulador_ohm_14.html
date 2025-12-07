@@ -1,0 +1,2705 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Simulador Ley de Ohm - Laboratorio Virtual</title>
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <style>
+        body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto",
+                "Oxygen", "Ubuntu", "Cantarell", "Fira Sans", "Droid Sans",
+                "Helvetica Neue", sans-serif;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: #4f46e5;
+            cursor: pointer;
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: #4f46e5;
+            cursor: pointer;
+            border: none;
+        }
+        .circuit-svg {
+            max-width: 100%;
+            height: auto;
+        }
+    </style>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState } = React;
+
+const ZapIcon = ({ size = 24, className = "" }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+  >
+    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon>
+  </svg>
+);
+
+const BatteryIcon = ({ size = 24, className = "" }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+  >
+    <rect x="2" y="7" width="16" height="10" rx="2" ry="2"></rect>
+    <line x1="22" y1="11" x2="22" y2="13"></line>
+  </svg>
+);
+
+const ActivityIcon = ({ size = 24, className = "" }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+  >
+    <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+  </svg>
+);
+
+const BookOpenIcon = ({ size = 24, className = "" }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+  >
+    <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+    <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+  </svg>
+);
+
+function OhmLawSimulatorEnhanced() {
+  const [currentType, setCurrentType] = useState("DC");
+  const [circuitConfig, setCircuitConfig] = useState("serie");
+  const [mixedConfig, setMixedConfig] = useState("R-parallel-LC");
+  const [voltage, setVoltage] = useState(12);
+  const [resistance, setResistance] = useState(100);
+  const [frequency, setFrequency] = useState(60);
+  const [inductance, setInductance] = useState(0);
+  const [capacitance, setCapacitance] = useState(0);
+  const [showFeedback, setShowFeedback] = useState(false);
+  const [userCurrent, setUserCurrent] = useState("");
+  const [userPower, setUserPower] = useState("");
+  const [userImpedance, setUserImpedance] = useState("");
+  const [userPhase, setUserPhase] = useState("");
+
+  const [attempts, setAttempts] = useState({
+    current: 0,
+    power: 0,
+    impedance: 0,
+    phase: 0,
+  });
+
+  const presetCases = {
+    "resistivo-puro": {
+      V: 120,
+      R: 50,
+      f: 60,
+      L: 0,
+      C: 0,
+      desc: "Circuito puramente resistivo",
+    },
+    inductivo: {
+      V: 120,
+      R: 30,
+      f: 60,
+      L: 100,
+      C: 0,
+      desc: "Circuito inductivo (motor)",
+    },
+    capacitivo: {
+      V: 120,
+      R: 30,
+      f: 60,
+      L: 0,
+      C: 100,
+      desc: "Circuito capacitivo",
+    },
+    resonancia: {
+      V: 120,
+      R: 50,
+      f: 60,
+      L: 265,
+      C: 26.5,
+      desc: "Resonancia (XL ≈ XC)",
+    },
+  };
+
+  const calculateDC = () => {
+    const current = voltage / resistance;
+    const power = voltage * current;
+    return {
+      current,
+      power,
+      impedance: resistance,
+      xl: 0,
+      xc: 0,
+      phase: 0,
+      powerFactor: 1,
+      apparentPower: power,
+      reactivePower: 0,
+      reactance: 0,
+      rEquiv: resistance,
+    };
+  };
+
+  const calculateAC = () => {
+    const omega = 2 * Math.PI * frequency;
+    const xl = (omega * inductance) / 1000;
+    const xc = capacitance > 0 ? 1 / (omega * (capacitance / 1e6)) : 0;
+
+    let impedance, reactance, rEquiv;
+
+    if (circuitConfig === "serie") {
+      reactance = xl - xc;
+      impedance = Math.sqrt(resistance * resistance + reactance * reactance);
+      rEquiv = resistance;
+    } else if (circuitConfig === "paralelo") {
+      const gR = 1 / resistance;
+      const bL = xl > 0 ? -1 / xl : 0;
+      const bC = xc > 0 ? 1 / xc : 0;
+      const conductance = gR;
+      const susceptance = bL + bC;
+      const admittance = Math.sqrt(
+        conductance * conductance + susceptance * susceptance
+      );
+      impedance = admittance > 0 ? 1 / admittance : resistance;
+      const Y2 = conductance * conductance + susceptance * susceptance;
+      rEquiv = Y2 > 0 ? conductance / Y2 : resistance;
+      reactance = Y2 > 0 ? -susceptance / Y2 : 0;
+    } else if (circuitConfig === "mixto") {
+      if (mixedConfig === "R-parallel-LC") {
+        const xSerie = xl - xc;
+        if (Math.abs(xSerie) > 0.001) {
+          const denom = Math.sqrt(resistance * resistance + xSerie * xSerie);
+          impedance = (resistance * Math.abs(xSerie)) / denom;
+          rEquiv =
+            (resistance * xSerie * xSerie) /
+            (resistance * resistance + xSerie * xSerie);
+          reactance =
+            (resistance * resistance * xSerie) /
+            (resistance * resistance + xSerie * xSerie);
+        } else {
+          impedance = resistance;
+          rEquiv = resistance;
+          reactance = 0;
+        }
+      } else if (mixedConfig === "L-parallel-RC") {
+        const zSerieR = resistance;
+        const zSerieX = -xc;
+        const zSerieMag = Math.sqrt(zSerieR * zSerieR + zSerieX * zSerieX);
+
+        if (xl > 0.001 && zSerieMag > 0.001) {
+          const yLb = -1 / xl;
+          const yRCg = zSerieR / (zSerieMag * zSerieMag);
+          const yRCb = -zSerieX / (zSerieMag * zSerieMag);
+
+          const gTotal = yRCg;
+          const bTotal = yLb + yRCb;
+          const yMag = Math.sqrt(gTotal * gTotal + bTotal * bTotal);
+
+          impedance = yMag > 0 ? 1 / yMag : zSerieMag;
+          const Y2 = gTotal * gTotal + bTotal * bTotal;
+          rEquiv = Y2 > 0 ? gTotal / Y2 : zSerieR;
+          reactance = Y2 > 0 ? -bTotal / Y2 : zSerieX;
+        } else if (xl <= 0.001) {
+          impedance = zSerieMag;
+          rEquiv = zSerieR;
+          reactance = zSerieX;
+        } else {
+          impedance = xl;
+          rEquiv = 0;
+          reactance = xl;
+        }
+      } else if (mixedConfig === "C-parallel-RL") {
+        const zSerieR = resistance;
+        const zSerieX = xl;
+        const zSerieMag = Math.sqrt(zSerieR * zSerieR + zSerieX * zSerieX);
+
+        if (xc > 0.001 && zSerieMag > 0.001) {
+          const yCb = 1 / xc;
+          const yRLg = zSerieR / (zSerieMag * zSerieMag);
+          const yRLb = -zSerieX / (zSerieMag * zSerieMag);
+
+          const gTotal = yRLg;
+          const bTotal = yCb + yRLb;
+          const yMag = Math.sqrt(gTotal * gTotal + bTotal * bTotal);
+
+          impedance = yMag > 0 ? 1 / yMag : zSerieMag;
+          const Y2 = gTotal * gTotal + bTotal * bTotal;
+          rEquiv = Y2 > 0 ? gTotal / Y2 : zSerieR;
+          reactance = Y2 > 0 ? -bTotal / Y2 : zSerieX;
+        } else if (xc <= 0.001) {
+          impedance = zSerieMag;
+          rEquiv = zSerieR;
+          reactance = zSerieX;
+        } else {
+          impedance = xc;
+          rEquiv = 0;
+          reactance = -xc;
+        }
+      }
+    }
+
+    const current = impedance > 0 ? voltage / impedance : 0;
+    const phase = (Math.atan2(reactance, rEquiv) * 180) / Math.PI;
+    const powerFactor = impedance > 0 ? rEquiv / impedance : 1;
+    const apparentPower = voltage * current;
+    const activePower = apparentPower * powerFactor;
+    const reactivePower = apparentPower * Math.sin((phase * Math.PI) / 180);
+
+    return {
+      current,
+      power: activePower,
+      impedance,
+      xl,
+      xc,
+      reactance,
+      phase,
+      powerFactor,
+      apparentPower,
+      reactivePower,
+      rEquiv,
+    };
+  };
+// === CLASIFICACIÓN DE ERRORES ===
+function clasificarErrorBasico(valorEst, valorReal) {
+  const diffAbs = Math.abs(valorEst - valorReal);
+  const diffRel = diffAbs / (Math.abs(valorReal) || 1);
+
+  if (diffRel > 0.5) return "magnitud";      // orden de magnitud / unidades
+  if (diffRel > 0.1) return "procedimiento"; // procedimiento mal aplicado
+  return "redondeo";                         // pequeño desajuste
+}
+
+// Corriente (especial para CA: V/R vs V/|Z|)
+function tipoErrorCorriente(userI, results, voltage, resistance, currentType) {
+  if (currentType === "AC") {
+    const iVR = voltage / resistance;
+    const diffVR = Math.abs(userI - iVR) / (Math.abs(iVR) || 1);
+    const diffReal = Math.abs(userI - results.current) / (Math.abs(results.current) || 1);
+
+    if (diffVR < 0.15 && diffReal > 0.3) {
+      return "uso_V_sobre_R"; // usó V/R en lugar de V/|Z|
+    }
+  }
+  return clasificarErrorBasico(userI, results.current);
+}
+
+// Impedancia
+function tipoErrorImpedancia(userZ, results) {
+  return clasificarErrorBasico(userZ, results.impedance);
+}
+
+// Fase
+function tipoErrorFase(userPhi, results) {
+  if (Math.sign(userPhi) !== Math.sign(results.phase) && Math.abs(results.phase) > 1) {
+    return "signo"; // confundió inductivo/capacitivo
+  }
+  return clasificarErrorBasico(userPhi, results.phase);
+}
+
+// Potencia
+function tipoErrorPotencia(userP, results, voltage, current) {
+  const pMax = voltage * current;
+  if (userP > pMax * 1.5) return "mayor_que_VI";
+  return clasificarErrorBasico(userP, results.power);
+}
+
+  const results = currentType === "DC" ? calculateDC() : calculateAC();
+
+  const loadPreset = (presetKey) => {
+    const preset = presetCases[presetKey];
+    setVoltage(preset.V);
+    setResistance(preset.R);
+    setFrequency(preset.f);
+    setInductance(preset.L);
+    setCapacitance(preset.C);
+    setCurrentType("AC");
+    resetSimulator();
+  };
+
+  const isCurrentCorrect =
+    userCurrent && Math.abs(parseFloat(userCurrent) - results.current) < 0.01;
+  const isPowerCorrect =
+    userPower && Math.abs(parseFloat(userPower) - results.power) < 0.1;
+  const isImpedanceCorrect =
+    currentType === "AC" &&
+    userImpedance &&
+    Math.abs(parseFloat(userImpedance) - results.impedance) < 0.1;
+  const isPhaseCorrect =
+    currentType === "AC" &&
+    userPhase &&
+    Math.abs(parseFloat(userPhase) - results.phase) < 0.5;
+
+  const checkAnswers = () => {
+    // Incrementar intentos SOLO cuando se presiona verificar
+    if (userCurrent) {
+      setAttempts((prev) => ({ ...prev, current: prev.current + 1 }));
+    }
+    if (userPower) {
+      setAttempts((prev) => ({ ...prev, power: prev.power + 1 }));
+    }
+    if (currentType === "AC" && userImpedance) {
+      setAttempts((prev) => ({ ...prev, impedance: prev.impedance + 1 }));
+    }
+    if (currentType === "AC" && userPhase) {
+      setAttempts((prev) => ({ ...prev, phase: prev.phase + 1 }));
+    }
+    
+    setShowFeedback(true);
+  };
+
+  const resetSimulator = () => {
+    setUserCurrent("");
+    setUserPower("");
+    setUserImpedance("");
+    setUserPhase("");
+    setShowFeedback(false);
+    setAttempts({ current: 0, power: 0, impedance: 0, phase: 0 });
+  };
+
+  const formatNumber = (num, decimals = 3) => {
+    if (Math.abs(num) >= 1000 || (Math.abs(num) < 0.01 && num !== 0)) {
+      return num.toExponential(decimals);
+    }
+    return num.toFixed(decimals);
+  };
+
+  // ==== FEEDBACK PARA CORRIENTE ====
+const getCurrentFeedback = () => {
+  if (!userCurrent) return null;
+
+  const userVal = parseFloat(userCurrent);
+  const currentAttempt = attempts.current;
+
+  // ¿Es correcta?
+  const isCorrect = isCurrentCorrect;
+
+  // Clasificación simple del error (tutorial / diagnóstico)
+  let tipoError = null;
+  if (!isCorrect) {
+    const diffAbs = Math.abs(userVal - results.current);
+    const diffRel = diffAbs / (Math.abs(results.current) || 1);
+
+    // Caso especial: en CA, parece haber usado V/R
+    if (currentType === "AC") {
+      const iVR = voltage / resistance;
+      const diffVR = Math.abs(userVal - iVR) / (Math.abs(iVR) || 1);
+      if (diffVR < 0.15 && diffRel > 0.3) {
+        tipoError = "uso_V_sobre_R";
+      }
+    }
+
+    if (!tipoError) {
+      if (diffRel > 0.5) tipoError = "magnitud";
+      else if (diffRel > 0.1) tipoError = "procedimiento";
+      else tipoError = "redondeo";
+    }
+  }
+
+  // Mensaje diagnóstico motivador
+  let diagnosticoExtra = "";
+  if (!isCorrect) {
+    if (tipoError === "uso_V_sobre_R") {
+      diagnosticoExtra =
+        " Vas bien al relacionar voltaje y resistencia, pero en corriente alterna la corriente depende de la impedancia total |Z|, no solo de R. Revisa ese paso.";
+    } else if (tipoError === "magnitud") {
+      diagnosticoExtra =
+        " El valor está muy alejado del rango esperable; probablemente haya un problema de unidades u orden de magnitud. Revisa si el número tiene sentido físico.";
+    } else if (tipoError === "procedimiento") {
+      diagnosticoExtra =
+        " Parece que algún paso del procedimiento no se aplicó correctamente (por ejemplo, el cálculo de |Z| o el despeje de I).";
+    } else if (tipoError === "redondeo") {
+      diagnosticoExtra =
+        " La diferencia es pequeña; puede deberse al redondeo o a algún dígito intermedio. Revisa tus decimales.";
+    }
+  }
+
+  // Procedimiento completo (todos los casos de tu artefacto)
+  let procedure = [];
+  if (currentType === "DC") {
+    procedure = [
+      {
+        step: "📋 DATOS:",
+        detail: `V = ${voltage} V, R = ${resistance} Ω`,
+      },
+      {
+        step: "📝 FÓRMULA:",
+        detail: "Ley de Ohm: I = V / R",
+      },
+      {
+        step: "🔢 SUSTITUCIÓN:",
+        detail: `I = ${voltage} V / ${resistance} Ω`,
+      },
+      {
+        step: "✅ RESULTADO:",
+        detail: `I = ${formatNumber(results.current)} A`,
+        highlight: true,
+      },
+      {
+        step: "🎯 APRENDIZAJE CLAVE:",
+        detail:
+          "En CD, la corriente depende solo de V y R (KC sobre Ley de Ohm + KH sobre el procedimiento).",
+      },
+    ];
+  } else {
+    // CA: considera configuración (serie, paralelo, mixto)
+    procedure = [
+      {
+        step: "📋 DATOS:",
+        detail: `V = ${voltage} V, R = ${resistance} Ω, f = ${frequency} Hz, L = ${inductance} mH, C = ${capacitance} µF, config: ${getCircuitDescription()}`,
+      },
+      {
+        step: "1️⃣ Calcular XL:",
+        detail: `XL = 2πfL = 2π(${frequency})·(${inductance}/1000) = ${formatNumber(
+          results.xl,
+          2
+        )} Ω`,
+      },
+      {
+        step: "2️⃣ Calcular XC:",
+        detail:
+          capacitance > 0
+            ? `XC = 1/(2πfC) = 1/(2π(${frequency})·(${capacitance}/10⁶)) = ${formatNumber(
+                results.xc,
+                2
+              )} Ω`
+            : "XC = 0 Ω (sin capacitor)",
+      },
+      {
+        step: "3️⃣ Calcular la reactancia neta X:",
+        detail:
+          circuitConfig === "serie"
+            ? `X = XL − XC = ${formatNumber(results.reactance, 2)} Ω`
+            : `X y R se combinan según la topología ${circuitConfig} para obtener la impedancia total.`,
+      },
+      {
+        step: "4️⃣ Calcular |Z|:",
+        detail: `|Z| = ${formatNumber(results.impedance, 2)} Ω (impedancia total del circuito considerando R, L y C).`,
+      },
+      {
+        step: "5️⃣ Calcular I:",
+        detail: `I = V / |Z| = ${voltage} / ${formatNumber(
+          results.impedance,
+          2
+        )} = ${formatNumber(results.current)} A`,
+      },
+      {
+        step: "✅ RESULTADO:",
+        detail: `I = ${formatNumber(results.current)} A`,
+        highlight: true,
+      },
+      {
+        step: "🎯 APRENDIZAJE CLAVE:",
+        detail:
+          "En CA, la corriente depende de la impedancia total |Z| (KC sobre impedancia + KH sobre el procedimiento de cálculo).",
+      },
+    ];
+  }
+
+  // Casos correctos (cualquier intento)
+  if (isCorrect) {
+    return {
+      type: "success",
+      title: "✅ Respuesta correcta",
+      message: `Tu respuesta: ${userVal.toFixed(3)} A`,
+      explanation:
+        currentType === "DC"
+          ? "Aplicaste correctamente la Ley de Ohm para corriente directa. Puedes probar ahora con otros valores para consolidar la habilidad."
+          : "Aplicaste correctamente el cálculo de impedancia y la relación I = V/|Z| en corriente alterna. Este es el procedimiento estándar en circuitos RLC.",
+      procedure,
+      isCorrect: true,
+    };
+  }
+
+  // Intento 1: SOLO pistas tutoriales + metacognitivas, sin procedimiento
+  if (currentAttempt === 1) {
+    const preguntasDC = [
+      "🤔 ¿Qué relación establece exactamente la Ley de Ohm entre V, I y R?",
+      "📐 ¿Despejaste I de la ecuación V = I·R antes de sustituir números?",
+      "🔎 ¿Usaste los valores correctos de voltaje y resistencia del circuito?",
+      "🧠 ¿Tu valor de corriente tiene sentido? Por ejemplo, si R es grande, ¿esperas una corriente grande o pequeña?"
+    ];
+
+    const preguntasAC = [
+      "🤔 ¿Determinaste primero XL y XC con la frecuencia y los valores de L y C?",
+      "📐 ¿Calculaste la impedancia total |Z| combinando correctamente R, XL y XC según la configuración (serie, paralelo o mixta)?",
+      "🔎 ¿Usaste I = V/|Z| y no simplemente V/R?",
+      "🧠 Compara mentalmente tu valor con V/R: ¿tiene sentido que la corriente real sea mayor, menor o similar a esa aproximación?"
+    ];
+
+    const questions = currentType === "DC" ? preguntasDC : preguntasAC;
+
+    return {
+      type: "error",
+      title: "❌ Respuesta incorrecta (pero buen intento)",
+      message: `Tu respuesta: ${userVal.toFixed(3)} A.${diagnosticoExtra}`,
+      attemptInfo:
+        "📝 Intento 1 de 2 - Vuelve a intentarlo SIN ver aún la solución. Usa las pistas como guía paso a paso.",
+      questions,
+      isCorrect: false,
+    };
+  }
+
+  // Intento 2: se muestra procedimiento completo + respuesta correcta
+  return {
+    type: "error",
+    title: "❌ Respuesta incorrecta",
+    message: `Tu respuesta: ${userVal.toFixed(3)} A.${diagnosticoExtra}`,
+    attemptInfo:
+      "📝 Intento 2 de 2 - Observa el procedimiento correcto y compáralo paso a paso con tu estrategia.",
+    procedure,
+    correctAnswer: `${formatNumber(results.current)} A`,
+    isCorrect: false,
+  };
+};
+
+  // ==== FEEDBACK PARA IMPEDANCIA ====
+  const getImpedanceFeedback = () => {
+  if (currentType === "DC" || !userImpedance) return null;
+
+  const userVal = parseFloat(userImpedance);
+  const currentAttempt = attempts.impedance;
+
+  const isCorrect = isImpedanceCorrect;
+
+  // Clasificación simple del error
+  let tipoError = null;
+  if (!isCorrect) {
+    const diffAbs = Math.abs(userVal - results.impedance);
+    const diffRel = diffAbs / (Math.abs(results.impedance) || 1);
+
+    if (diffRel > 0.5) tipoError = "magnitud";
+    else if (diffRel > 0.1) tipoError = "procedimiento";
+    else tipoError = "redondeo";
+  }
+
+  // Diagnóstico + motivación
+  let diagnosticoExtra = "";
+  if (!isCorrect) {
+    if (tipoError === "magnitud") {
+      diagnosticoExtra =
+        " El valor de |Z| está muy alejado del rango esperable; suele indicar un problema en el cálculo de XL, XC o en cómo se combinan (serie/paralelo).";
+    } else if (tipoError === "procedimiento") {
+      diagnosticoExtra =
+        " Parece haber un error en el procedimiento para combinar R, XL y XC según la configuración del circuito.";
+    } else if (tipoError === "redondeo") {
+      diagnosticoExtra =
+        " La diferencia es pequeña; revisa el redondeo y los decimales usados en XL, XC y |Z|.";
+    }
+  }
+
+  // Procedimiento paso a paso según configuración
+  let procedure = [];
+  if (circuitConfig === "serie") {
+    procedure = [
+      {
+        step: "📋 DATOS:",
+        detail: `R = ${resistance} Ω, f = ${frequency} Hz, L = ${inductance} mH, C = ${capacitance} µF`,
+      },
+      {
+        step: "1️⃣ XL:",
+        detail: `XL = 2πfL = ${formatNumber(results.xl, 2)} Ω`,
+      },
+      {
+        step: "2️⃣ XC:",
+        detail: `XC = 1/(2πfC) = ${formatNumber(results.xc, 2)} Ω`,
+      },
+      {
+        step: "3️⃣ Reactancia neta:",
+        detail: `X = XL − XC = ${formatNumber(results.reactance, 2)} Ω`,
+      },
+      {
+        step: "4️⃣ Módulo de Z:",
+        detail: `|Z| = √(R² + X²) = ${formatNumber(results.impedance, 2)} Ω`,
+      },
+      {
+        step: "✅ RESULTADO:",
+        detail: `|Z| = ${formatNumber(results.impedance, 2)} Ω`,
+        highlight: true,
+      },
+      {
+        step: "🎯 APRENDIZAJE CLAVE:",
+        detail:
+          "En un circuito serie RLC, la impedancia combina R y la reactancia neta X en un triángulo de impedancias (KC + KH).",
+      },
+    ];
+  } else if (circuitConfig === "paralelo") {
+    procedure = [
+      {
+        step: "📋 DATOS:",
+        detail: `R = ${resistance} Ω, XL = ${formatNumber(
+          results.xl,
+          2
+        )} Ω, XC = ${formatNumber(results.xc, 2)} Ω`,
+      },
+      {
+        step: "1️⃣ Conductancia:",
+        detail: `G = 1/R`,
+      },
+      {
+        step: "2️⃣ Susceptancias:",
+        detail: "BL = −1/XL, BC = 1/XC",
+      },
+      {
+        step: "3️⃣ Admitancia total:",
+        detail: "Y = √(G² + (BL + BC)²)",
+      },
+      {
+        step: "4️⃣ Módulo de Z:",
+        detail: "|Z| = 1 / Y",
+      },
+      {
+        step: "✅ RESULTADO:",
+        detail: `|Z| = ${formatNumber(results.impedance, 2)} Ω`,
+        highlight: true,
+      },
+      {
+        step: "🎯 APRENDIZAJE CLAVE:",
+        detail:
+          "En paralelo se trabajan admitancias (1/Z); recién al final se invierte para obtener |Z| (KC sobre Y y KH sobre el algoritmo).",
+      },
+    ];
+  } else {
+    // mixto
+    procedure = [
+      {
+        step: "📋 CONFIGURACIÓN:",
+        detail: getCircuitDescription(),
+      },
+      {
+        step: "1️⃣ XL y XC:",
+        detail: `XL = ${formatNumber(
+          results.xl,
+          2
+        )} Ω, XC = ${formatNumber(results.xc, 2)} Ω`,
+      },
+      {
+        step: "2️⃣ Impedancia de cada rama:",
+        detail: "Calcula primero Z en cada rama (serie o paralelo).",
+      },
+      {
+        step: "3️⃣ Combinación de ramas:",
+        detail: "Combina las ramas según estén en serie o paralelo.",
+      },
+      {
+        step: "✅ RESULTADO:",
+        detail: `|Z| = ${formatNumber(results.impedance, 2)} Ω`,
+        highlight: true,
+      },
+      {
+        step: "🎯 APRENDIZAJE CLAVE:",
+        detail:
+          "En circuitos mixtos, el reto está en identificar correctamente qué está en serie y qué en paralelo antes de combinar (KC estructural + KH procedimental).",
+      },
+    ];
+  }
+
+  // Correcta
+  if (isCorrect) {
+    return {
+      type: "success",
+      title: "✅ Respuesta correcta",
+      message: `Tu respuesta: ${userVal.toFixed(2)} Ω`,
+      explanation:
+        "Has determinado correctamente la impedancia total del circuito, aplicando el procedimiento adecuado a la configuración dada.",
+      procedure,
+      isCorrect: true,
+    };
+  }
+
+  // Intento 1: solo pistas tutoriales + metacognitivas
+  if (currentAttempt === 1) {
+    let preguntas = [];
+
+    if (circuitConfig === "serie") {
+      preguntas = [
+        "🤔 ¿Estás calculando primero XL y XC con la frecuencia y los valores de L y C?",
+        "📐 ¿Recuerdas que en serie la reactancia neta es X = XL − XC y luego |Z| = √(R² + X²)?",
+        "🔎 ¿Tu valor de |Z| es mayor que R cuando predomina XL? ¿Tiene sentido físicamente?",
+        "🧠 Antes de recalcular, decide si tu nueva |Z| debería ser mayor o menor que R en este caso y por qué."
+      ];
+    } else if (circuitConfig === "paralelo") {
+      preguntas = [
+        "🤔 ¿Estás trabajando con admitancias (1/Z) en lugar de sumar Z directamente?",
+        "📐 ¿Calculaste G, BL y BC antes de obtener la admitancia total Y?",
+        "🔎 ¿Recuerdas que al final |Z| = 1/Y?",
+        "🧠 Piensa: en paralelo, al agregar ramas suele disminuir la impedancia vista por la fuente. ¿Tu resultado respeta esa idea?"
+      ];
+    } else {
+      preguntas = [
+        "🤔 ¿Identificaste claramente qué elementos están en serie y cuáles en paralelo?",
+        "📐 ¿Calculaste primero Z de cada subcircuito antes de combinarlos?",
+        "🔎 ¿Aplicaste correctamente las fórmulas de serie (suma directa) y paralelo (producto/suma)?",
+        "🧠 Estima si tu |Z| global debe estar más cerca de la rama más grande o de la más pequeña. ¿Tu número concuerda con esa intuición?"
+      ];
+    }
+
+    return {
+      type: "error",
+      title: "❌ Respuesta incorrecta (buen avance, falta ajustar)",
+      message: `Tu respuesta: ${userVal.toFixed(2)} Ω.${diagnosticoExtra}`,
+      attemptInfo:
+        "📝 Intento 1 de 2 - Usa estas preguntas como guía para reconstruir tu procedimiento antes de ver la solución.",
+      questions: preguntas,
+      isCorrect: false,
+    };
+  }
+
+  // Intento 2: muestra procedimiento completo
+  return {
+    type: "error",
+    title: "❌ Respuesta incorrecta",
+    message: `Tu respuesta: ${userVal.toFixed(2)} Ω.${diagnosticoExtra}`,
+    attemptInfo:
+      "📝 Intento 2 de 2 - Revisa el procedimiento correcto y compáralo con tus pasos.",
+    procedure,
+    correctAnswer: `${formatNumber(results.impedance, 2)} Ω`,
+    isCorrect: false,
+  };
+};
+
+  // ==== FEEDBACK PARA FASE ====
+const getPhaseFeedback = () => {
+  if (currentType === "DC" || !userPhase) return null;
+
+  const userVal = parseFloat(userPhase);
+  const currentAttempt = attempts.phase;
+
+  const isCorrect = isPhaseCorrect;
+
+  // Clasificación del error en fase
+  let tipoError = null;
+  if (!isCorrect) {
+    const diffAbs = Math.abs(userVal - results.phase);
+    const diffRel = diffAbs / (Math.abs(results.phase) || 1);
+
+    if (Math.sign(userVal) !== Math.sign(results.phase) && Math.abs(results.phase) > 1) {
+      tipoError = "signo";
+    } else if (diffRel > 0.5) {
+      tipoError = "magnitud";
+    } else if (diffRel > 0.1) {
+      tipoError = "procedimiento";
+    } else {
+      tipoError = "redondeo";
+    }
+  }
+
+  let diagnosticoExtra = "";
+  if (!isCorrect) {
+    if (tipoError === "signo") {
+      diagnosticoExtra =
+        " El signo de tu ángulo sugiere que se invirtió la interpretación: inductivo (φ>0) vs capacitivo (φ<0). Revisa qué elemento domina, L o C.";
+    } else if (tipoError === "magnitud") {
+      diagnosticoExtra =
+        " La magnitud del ángulo está muy alejada; revisa la relación X/R usada en el cálculo de la tangente.";
+    } else if (tipoError === "procedimiento") {
+      diagnosticoExtra =
+        " Es probable que haya un error en el uso de la fórmula φ = arctan(X/R) o en el orden de los pasos.";
+    } else if (tipoError === "redondeo") {
+      diagnosticoExtra =
+        " La diferencia es pequeña; verifica que la calculadora esté en grados y revisa el redondeo.";
+    }
+  }
+
+  const procedure = [
+    {
+      step: "📋 DATOS:",
+      detail: `R equivalente = ${formatNumber(results.rEquiv || resistance, 2)} Ω`,
+    },
+    {
+      step: "1️⃣ XL:",
+      detail: `XL = ${formatNumber(results.xl, 2)} Ω`,
+    },
+    {
+      step: "2️⃣ XC:",
+      detail: `XC = ${formatNumber(results.xc, 2)} Ω`,
+    },
+    {
+      step: "3️⃣ Reactancia neta:",
+      detail: `X = XL − XC = ${formatNumber(results.reactance, 2)} Ω`,
+    },
+    {
+      step: "4️⃣ Cálculo del ángulo:",
+      detail: `φ = arctan(X/R) = arctan(${formatNumber(
+        results.reactance,
+        2
+      )}/${formatNumber(results.rEquiv || resistance, 2)})`,
+    },
+    {
+      step: "✅ RESULTADO:",
+      detail: `φ = ${results.phase.toFixed(2)}°`,
+      highlight: true,
+    },
+    {
+      step: "🎯 INTERPRETACIÓN:",
+      detail:
+        results.phase > 0
+          ? "φ > 0 → circuito de comportamiento inductivo (la corriente ATRASA al voltaje)."
+          : results.phase < 0
+          ? "φ < 0 → circuito de comportamiento capacitivo (la corriente ADELANTA al voltaje)."
+          : "φ ≈ 0° → circuito prácticamente resistivo.",
+    },
+  ];
+
+  // Correcta
+  if (isCorrect) {
+    let explicacion;
+    if (Math.abs(results.phase) < 1) {
+      explicacion =
+        "Tu resultado muestra un circuito casi puramente resistivo (φ ≈ 0°), con muy poca energía almacenada en campos magnéticos o eléctricos.";
+    } else if (results.phase > 0) {
+      explicacion =
+        "Tu resultado indica un circuito de tipo inductivo, donde la corriente ATRASA al voltaje (KC sobre fasores + KH en el uso de arctan).";
+    } else {
+      explicacion =
+        "Tu resultado indica un circuito de tipo capacitivo, donde la corriente ADELANTA al voltaje (KC sobre fasores + KH en el uso de arctan).";
+    }
+
+    return {
+      type: "success",
+      title: "✅ Respuesta correcta",
+      message: `Tu respuesta: ${userVal.toFixed(2)}°`,
+      explanation: explicacion,
+      procedure,
+      isCorrect: true,
+    };
+  }
+
+  // Intento 1: solo pistas + reflexión
+  if (currentAttempt === 1) {
+    const preguntas = [
+      "🤔 ¿Estás usando la relación φ = arctan(X/R), donde X = XL − XC?",
+      "📐 ¿Calculaste primero XL y XC correctamente antes de hallar X?",
+      "🔎 ¿Verificaste que la calculadora esté en modo GRADOS y no en radianes?",
+      "🧠 Según tu configuración, ¿esperas un comportamiento más inductivo (φ>0) o más capacitivo (φ<0)? ¿Tu resultado coincide con esa expectativa?"
+    ];
+
+    return {
+      type: "error",
+      title: "❌ Respuesta incorrecta (ajusta el razonamiento)",
+      message: `Tu respuesta: ${userVal.toFixed(2)}°.${diagnosticoExtra}`,
+      attemptInfo:
+        "📝 Intento 1 de 2 - Revisa la relación entre X y R y el signo del ángulo antes de volver a responder.",
+      questions: preguntas,
+      isCorrect: false,
+    };
+  }
+
+  // Intento 2: muestra procedimiento completo
+  return {
+    type: "error",
+    title: "❌ Respuesta incorrecta",
+    message: `Tu respuesta: ${userVal.toFixed(2)}°.${diagnosticoExtra}`,
+    attemptInfo:
+      "📝 Intento 2 de 2 - Observa cómo se calcula φ paso a paso y compáralo con tu procedimiento.",
+    procedure,
+    correctAnswer: `${results.phase.toFixed(2)}°`,
+    isCorrect: false,
+  };
+};
+
+  // ==== FEEDBACK PARA POTENCIA ====
+  const getPowerFeedback = () => {
+  if (!userPower) return null;
+
+  const userVal = parseFloat(userPower);
+  const currentAttempt = attempts.power;
+
+  const isCorrect = isPowerCorrect;
+
+  // Clasificación simple del error en potencia
+  let tipoError = null;
+  if (!isCorrect) {
+    const diffAbs = Math.abs(userVal - results.power);
+    const diffRel = diffAbs / (Math.abs(results.power) || 1);
+
+    const pVI = voltage * results.current;
+    if (userVal > pVI * 1.5) {
+      tipoError = "mayor_que_VI";
+    } else if (diffRel > 0.5) {
+      tipoError = "magnitud";
+    } else if (diffRel > 0.1) {
+      tipoError = "procedimiento";
+    } else {
+      tipoError = "redondeo";
+    }
+  }
+
+  let diagnosticoExtra = "";
+  if (!isCorrect) {
+    if (tipoError === "mayor_que_VI") {
+      diagnosticoExtra =
+        " Tu potencia activa es mayor que V·I, lo que no es físicamente posible. Probablemente se usó una fórmula incorrecta o se confundieron unidades.";
+    } else if (tipoError === "magnitud") {
+      diagnosticoExtra =
+        " El valor de potencia está muy alejado del rango esperable; revisa si usaste las unidades correctas (W, kW, mW) y si tus cálculos intermedios son coherentes.";
+    } else if (tipoError === "procedimiento") {
+      diagnosticoExtra =
+        " Parece haber un error en el procedimiento: en CD P = V·I, pero en CA debes considerar también el factor de potencia cos(φ).";
+    } else if (tipoError === "redondeo") {
+      diagnosticoExtra =
+        " La diferencia es pequeña; revisa el redondeo y los decimales usados al calcular corriente, impedancia y cos(φ).";
+    }
+  }
+
+  // Procedimiento paso a paso
+  let procedure = [];
+  if (currentType === "DC") {
+    procedure = [
+      {
+        step: "📋 DATOS:",
+        detail: `V = ${voltage} V, R = ${resistance} Ω`,
+      },
+      {
+        step: "1️⃣ Corriente:",
+        detail: `I = V/R = ${voltage}/${resistance} = ${formatNumber(
+          results.current
+        )} A`,
+      },
+      {
+        step: "2️⃣ Potencia:",
+        detail: `P = V·I = ${voltage}·${formatNumber(results.current)}`,
+      },
+      {
+        step: "✅ RESULTADO:",
+        detail: `P = ${formatNumber(results.power)} W`,
+        highlight: true,
+      },
+      {
+        step: "🎯 APRENDIZAJE CLAVE:",
+        detail:
+          "En corriente directa, toda la potencia es activa y se calcula directamente como P = V·I (KC + KH).",
+      },
+    ];
+  } else {
+    procedure = [
+      {
+        step: "📋 DATOS:",
+        detail: `V = ${voltage} V, |Z| = ${formatNumber(
+          results.impedance,
+          2
+        )} Ω, φ = ${results.phase.toFixed(2)}°`,
+      },
+      {
+        step: "1️⃣ Corriente:",
+        detail: `I = V/|Z| = ${formatNumber(results.current)} A`,
+      },
+      {
+        step: "2️⃣ Potencia aparente:",
+        detail: `S = V·I = ${voltage}·${formatNumber(
+          results.current
+        )} = ${formatNumber(results.apparentPower, 2)} VA`,
+      },
+      {
+        step: "3️⃣ Factor de potencia:",
+        detail: `FP = cos(φ) ≈ cos(${results.phase.toFixed(
+          2
+        )}°) = ${results.powerFactor.toFixed(3)}`,
+      },
+      {
+        step: "4️⃣ Potencia activa:",
+        detail: `P = S·FP = ${formatNumber(
+          results.apparentPower,
+          2
+        )}·${results.powerFactor.toFixed(3)}`,
+      },
+      {
+        step: "✅ RESULTADO:",
+        detail: `P = ${formatNumber(results.power)} W`,
+        highlight: true,
+      },
+      {
+        step: "📌 NOTA:",
+        detail: `Potencia reactiva Q = ${formatNumber(results.reactivePower, 2)} VAR`,
+      },
+      {
+        step: "🎯 APRENDIZAJE CLAVE:",
+        detail:
+          "En CA debes distinguir entre S (VA), P (W) y Q (VAR); la potencia activa depende del factor de potencia cos(φ).",
+      },
+    ];
+  }
+
+  // Caso correcto
+  if (isCorrect) {
+    return {
+      type: "success",
+      title: "✅ Respuesta correcta",
+      message: `Tu respuesta: ${userVal.toFixed(2)} W`,
+      explanation:
+        currentType === "DC"
+          ? "Aplicaste correctamente la relación P = V·I en CD. Esto consolida la conexión entre potencia, voltaje y corriente."
+          : "Aplicaste correctamente P = V·I·cos(φ), diferenciando potencia aparente y activa. Es clave en análisis de cargas en CA.",
+      procedure,
+      isCorrect: true,
+    };
+  }
+
+  // Intento 1: solo pistas tutoriales + metacognición
+  if (currentAttempt === 1) {
+    const preguntas =
+      currentType === "DC"
+        ? [
+            "🤔 ¿Qué fórmula estás usando para la potencia en CD: P = V·I, P = I²R o P = V²/R?",
+            "📐 ¿Calculaste antes la corriente correctamente usando la Ley de Ohm?",
+            "🧠 ¿Tu valor de P es razonable comparado con V·I? ¿Es mucho mayor, mucho menor o del mismo orden?"
+          ]
+        : [
+            "🤔 En CA, ¿estás considerando que la potencia activa se calcula con P = V·I·cos(φ)?",
+            "📐 ¿Has distinguido entre S (VA), P (W) y Q (VAR) en tu cálculo?",
+            "🧠 ¿Tu potencia activa es menor o igual que V·I? Si es mayor, revisa si tu resultado puede ser físicamente correcto."
+          ];
+
+    return {
+      type: "error",
+      title: "❌ Respuesta incorrecta (ajusta tu estrategia)",
+      message: `Tu respuesta: ${userVal.toFixed(2)} W.${diagnosticoExtra}`,
+      attemptInfo:
+        "📝 Intento 1 de 2 - Revisa la fórmula apropiada y la coherencia física de tu resultado antes de volver a responder.",
+      questions: preguntas,
+      isCorrect: false,
+    };
+  }
+
+  // Intento 2: muestra procedimiento completo
+  return {
+    type: "error",
+    title: "❌ Respuesta incorrecta",
+    message: `Tu respuesta: ${userVal.toFixed(2)} W.${diagnosticoExtra}`,
+    attemptInfo:
+      "📝 Intento 2 de 2 - Observa el procedimiento de cálculo de potencia y compáralo con el tuyo.",
+    procedure,
+    correctAnswer: `${formatNumber(results.power)} W`,
+    isCorrect: false,
+  };
+};
+
+// === DESCRIPCIÓN TEXTUAL DEL CIRCUITO ===
+const getCircuitDescription = () => {
+  if (currentType === "DC") return "Circuito en corriente directa con resistencia pura";
+
+  if (circuitConfig === "serie") return "Circuito R-L-C conectado en serie";
+
+  if (circuitConfig === "paralelo") return "Circuito R, L y C conectados en paralelo";
+
+  if (circuitConfig === "mixto") {
+    if (mixedConfig === "R-parallel-LC") return "Circuito mixto: rama R en paralelo con rama L–C en serie";
+    if (mixedConfig === "L-parallel-RC") return "Circuito mixto: rama L en paralelo con rama R–C en serie";
+    if (mixedConfig === "C-parallel-RL") return "Circuito mixto: rama C en paralelo con rama R–L en serie";
+  }
+
+  return "Configuración de circuito no especificada";
+};
+const FeedbackBox = ({ feedback }) => {
+  if (!feedback) return null;
+
+  const bgColor =
+    feedback.type === "success"
+      ? "bg-green-50 border-green-400"
+      : "bg-red-50 border-red-400";
+  const titleColor =
+    feedback.type === "success" ? "text-green-800" : "text-red-800";
+  const textColor =
+    feedback.type === "success" ? "text-green-700" : "text-red-700";
+
+  return (
+    <div className={`mt-3 p-4 rounded-lg border-2 ${bgColor}`}>
+      <p className={`font-bold text-lg ${titleColor} mb-2`}>
+        {feedback.title}
+      </p>
+      <p className={`${textColor} text-sm mb-2`}>{feedback.message}</p>
+
+      {feedback.attemptInfo && (
+        <p className="text-gray-700 font-semibold text-sm mt-3 mb-2 bg-gray-100 p-2 rounded">
+          {feedback.attemptInfo}
+        </p>
+      )}
+
+      {feedback.questions && (
+        <div className="mt-3 p-3 bg-yellow-50 rounded-lg border border-yellow-300">
+          <p className="font-semibold text-yellow-800 mb-2">
+            🧠 Preguntas para reflexionar:
+          </p>
+          <ul className="space-y-2">
+            {feedback.questions.map((q, idx) => (
+              <li
+                key={idx}
+                className="text-sm text-yellow-900 pl-2 border-l-2 border-yellow-400"
+              >
+                {q}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {feedback.procedure && (
+        <div className="mt-3 p-3 bg-blue-50 rounded-lg border border-blue-300">
+          <p className="font-semibold text-blue-800 mb-3">
+            📝 Procedimiento paso a paso:
+          </p>
+          <div className="space-y-2">
+            {feedback.procedure.map((item, idx) => (
+              <div
+                key={idx}
+                className={`p-2 rounded ${
+                  item.highlight
+                    ? "bg-green-100 border-2 border-green-400"
+                    : "bg-white"
+                }`}
+              >
+                <span className="font-semibold text-blue-900">
+                  {item.step}
+                </span>
+                {item.detail && (
+                  <span
+                    className={`ml-2 ${
+                      item.highlight
+                        ? "text-green-800 font-bold"
+                        : "text-gray-700"
+                    }`}
+                  >
+                    {item.detail}
+                  </span>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {feedback.correctAnswer && !feedback.isCorrect && (
+        <div className="mt-3 p-3 bg-green-100 rounded-lg border-2 border-green-500 text-center">
+          <p className="font-bold text-green-800 text-lg">
+            ✅ Respuesta correcta: {feedback.correctAnswer}
+          </p>
+        </div>
+      )}
+
+      {feedback.explanation && feedback.isCorrect && (
+        <p className="text-green-700 text-sm italic mt-2 p-2 bg-green-100 rounded">
+          💡 {feedback.explanation}
+        </p>
+      )}
+    </div>
+  );
+};
+
+  // Componentes de visualización (sin cambios)
+  const PhasorDiagram = () => {
+    if (currentType === "DC") return null;
+    const scale = 1.5;
+    const originX = 120,
+      originY = 120,
+      maxLength = 80;
+    const rEquivVal = results.rEquiv || resistance;
+    const rLength = Math.min(rEquivVal * scale, maxLength);
+    const xLength =
+      Math.min(Math.abs(results.reactance) * scale, maxLength) *
+      (results.reactance >= 0 ? 1 : -1);
+
+    return (
+      <div className="bg-white p-3 rounded-lg shadow mt-4">
+        <h3 className="font-bold text-gray-800 mb-2 text-center text-sm">
+          Diagrama Fasorial
+        </h3>
+        <svg viewBox="0 0 240 240" className="circuit-svg mx-auto">
+          <line
+            x1="20"
+            y1="120"
+            x2="220"
+            y2="120"
+            stroke="#ccc"
+            strokeWidth="1"
+          />
+          <line
+            x1="120"
+            y1="20"
+            x2="120"
+            y2="220"
+            stroke="#ccc"
+            strokeWidth="1"
+          />
+          <text x="210" y="115" fontSize="10" fill="#666">
+            R
+          </text>
+          <text x="125" y="25" fontSize="10" fill="#666">
+            jX
+          </text>
+          <line
+            x1={originX}
+            y1={originY}
+            x2={originX + rLength}
+            y2={originY}
+            stroke="#10b981"
+            strokeWidth="2"
+            markerEnd="url(#arrowGreen)"
+          />
+          {Math.abs(xLength) > 2 && (
+            <line
+              x1={originX + rLength}
+              y1={originY}
+              x2={originX + rLength}
+              y2={originY - xLength}
+              stroke="#f59e0b"
+              strokeWidth="2"
+              markerEnd="url(#arrowOrange)"
+            />
+          )}
+          <line
+            x1={originX}
+            y1={originY}
+            x2={originX + rLength}
+            y2={originY - xLength}
+            stroke="#3b82f6"
+            strokeWidth="3"
+            markerEnd="url(#arrowBlue)"
+          />
+          <text
+            x={originX + rLength / 2 - 5}
+            y={originY - xLength / 2 - 5}
+            fontSize="11"
+            fill="#3b82f6"
+            fontWeight="bold"
+          >
+            Z
+          </text>
+          <defs>
+            <marker
+              id="arrowGreen"
+              markerWidth="6"
+              markerHeight="6"
+              refX="5"
+              refY="3"
+              orient="auto"
+            >
+              <polygon points="0 0, 6 3, 0 6" fill="#10b981" />
+            </marker>
+            <marker
+              id="arrowOrange"
+              markerWidth="6"
+              markerHeight="6"
+              refX="5"
+              refY="3"
+              orient="auto"
+            >
+              <polygon points="0 0, 6 3, 0 6" fill="#f59e0b" />
+            </marker>
+            <marker
+              id="arrowBlue"
+              markerWidth="6"
+              markerHeight="6"
+              refX="5"
+              refY="3"
+              orient="auto"
+            >
+              <polygon points="0 0, 6 3, 0 6" fill="#3b82f6" />
+            </marker>
+          </defs>
+        </svg>
+      </div>
+    );
+  };
+
+  const PowerTriangle = () => {
+    if (currentType === "DC") return null;
+    const maxValue = Math.max(
+      Math.abs(results.apparentPower),
+      Math.abs(results.power),
+      Math.abs(results.reactivePower),
+      0.001
+    );
+    const targetLength = 100;
+    const scale = targetLength / maxValue;
+    const originX = 140;
+    const originY = 180;
+    const pLength = Math.max(Math.abs(results.power) * scale, 5);
+    const qLength =
+      Math.abs(results.reactivePower) * scale *
+      (results.reactivePower >= 0 ? 1 : -1);
+
+    const formatPower = (val) => {
+      if (Math.abs(val) >= 1000) return (val / 1000).toFixed(2) + "k";
+      if (Math.abs(val) < 0.01 && val !== 0)
+        return (val * 1000).toFixed(2) + "m";
+      return val.toFixed(2);
+    };
+
+    return (
+      <div className="bg-white p-4 rounded-lg shadow mt-4">
+        <h3 className="font-bold text-gray-800 mb-2 text-center text-sm">
+          Triángulo de Potencias
+        </h3>
+        <svg viewBox="0 0 300 260" className="circuit-svg mx-auto">
+          <line
+            x1="20"
+            y1="180"
+            x2="280"
+            y2="180"
+            stroke="#e5e7eb"
+            strokeWidth="1"
+          />
+          <line
+            x1="140"
+            y1="30"
+            x2="140"
+            y2="230"
+            stroke="#e5e7eb"
+            strokeWidth="1"
+          />
+          <text x="268" y="175" fontSize="11" fill="#888">
+            P (W)
+          </text>
+          <text x="145" y="40" fontSize="11" fill="#888">
+            Q (VAR)
+          </text>
+
+          <line
+            x1={originX}
+            y1={originY}
+            x2={originX + pLength}
+            y2={originY}
+            stroke="#10b981"
+            strokeWidth="2.5"
+          />
+          <polygon
+            points={`${originX + pLength},${originY} ${
+              originX + pLength - 6
+            },${originY - 3} ${originX + pLength - 6},${originY + 3}`}
+            fill="#10b981"
+          />
+          <text
+            x={originX + pLength / 2}
+            y={originY + 18}
+            fontSize="12"
+            fill="#10b981"
+            fontWeight="bold"
+            textAnchor="middle"
+          >
+            P
+          </text>
+
+          {Math.abs(qLength) > 3 && (
+            <>
+              <line
+                x1={originX + pLength}
+                y1={originY}
+                x2={originX + pLength}
+                y2={originY - qLength}
+                stroke="#f59e0b"
+                strokeWidth="2.5"
+              />
+              <polygon
+                points={`${originX + pLength},${originY - qLength} ${
+                  originX + pLength - 3
+                },${originY - qLength + 6} ${originX + pLength + 3},${
+                  originY - qLength + 6
+                }`}
+                fill="#f59e0b"
+              />
+              <text
+                x={originX + pLength + 15}
+                y={originY - qLength / 2}
+                fontSize="12"
+                fill="#f59e0b"
+                fontWeight="bold"
+              >
+                Q
+              </text>
+            </>
+          )}
+
+          <line
+            x1={originX}
+            y1={originY}
+            x2={originX + pLength}
+            y2={originY - qLength}
+            stroke="#3b82f6"
+            strokeWidth="2.5"
+          />
+          {(() => {
+            const angle = Math.atan2(-qLength, pLength);
+            const endX = originX + pLength;
+            const endY = originY - qLength;
+            const arrowSize = 6;
+            const ax1 = endX - arrowSize * Math.cos(angle - 0.4);
+            const ay1 = endY + arrowSize * Math.sin(angle - 0.4);
+            const ax2 = endX - arrowSize * Math.cos(angle + 0.4);
+            const ay2 = endY + arrowSize * Math.sin(angle + 0.4);
+            return (
+              <polygon
+                points={`${endX},${endY} ${ax1},${ay1} ${ax2},${ay2}`}
+                fill="#3b82f6"
+              />
+            );
+          })()}
+          <text
+            x={originX + pLength / 2 - 18}
+            y={originY - qLength / 2 - 8}
+            fontSize="12"
+            fill="#3b82f6"
+            fontWeight="bold"
+          >
+            S
+          </text>
+        </svg>
+        <div className="mt-3 text-center text-sm space-y-1">
+          <div>
+            <span className="font-bold text-green-600">P = </span>
+            {formatPower(results.power)} W
+          </div>
+          <div>
+            <span className="font-bold text-orange-500">Q = </span>
+            {formatPower(results.reactivePower)} VAR
+          </div>
+          <div>
+            <span className="font-bold text-blue-600">S = </span>
+            {formatPower(results.apparentPower)} VA
+          </div>
+          <div className="pt-2 border-t border-gray-200 font-bold">
+            FP = cos({results.phase.toFixed(1)}°) ={" "}
+            {results.powerFactor.toFixed(3)}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const WaveformDisplayDC = () => {
+    const width = 300, height = 120, centerY = height / 2;
+    
+    const maxVal = Math.max(voltage, results.current * 10, 1);
+    const voltageY = centerY - (voltage / maxVal) * 40;
+    const currentY = centerY - ((results.current * 10) / maxVal) * 40;
+    
+    return (
+      <div className="bg-white p-3 rounded-lg shadow mt-4">
+        <h3 className="font-bold text-gray-800 mb-2 text-center text-sm">
+          Señales en Corriente Directa (CD)
+        </h3>
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          className="circuit-svg mx-auto border border-gray-200 rounded"
+        >
+          <line
+            x1="0"
+            y1={centerY}
+            x2={width}
+            y2={centerY}
+            stroke="#ccc"
+            strokeWidth="1"
+            strokeDasharray="5,5"
+          />
+          
+          <line
+            x1="0"
+            y1={voltageY}
+            x2={width}
+            y2={voltageY}
+            stroke="#ef4444"
+            strokeWidth="3"
+            fill="none"
+          />
+          
+          <line
+            x1="0"
+            y1={currentY}
+            x2={width}
+            y2={currentY}
+            stroke="#3b82f6"
+            strokeWidth="3"
+            fill="none"
+          />
+          
+          <text x="10" y="15" fontSize="10" fill="#ef4444" fontWeight="bold">
+            V(t) = {voltage} V (constante)
+          </text>
+          <text x="10" y="30" fontSize="10" fill="#3b82f6" fontWeight="bold">
+            I(t) = {formatNumber(results.current, 3)} A (constante)
+          </text>
+          
+          <text x="10" y="110" fontSize="9" fill="#666">
+            En CD: Voltaje y corriente son constantes en el tiempo
+          </text>
+        </svg>
+      </div>
+    );
+  };
+
+  const WaveformDisplay = () => {
+    if (currentType === "DC") return null;
+    const width = 300, height = 120, points = 100, amplitude = 40, centerY = height / 2;
+
+    const voltagePath = Array.from({ length: points }, (_, i) => {
+      const x = (i / points) * width;
+      const y = centerY - amplitude * Math.sin((i / points) * 4 * Math.PI);
+      return `${i === 0 ? "M" : "L"} ${x} ${y}`;
+    }).join(" ");
+
+    const currentPath = Array.from({ length: points }, (_, i) => {
+      const x = (i / points) * width;
+      const y =
+        centerY -
+        amplitude *
+          0.6 *
+          Math.sin((i / points) * 4 * Math.PI - (results.phase * Math.PI) / 180);
+      return `${i === 0 ? "M" : "L"} ${x} ${y}`;
+    }).join(" ");
+
+    return (
+      <div className="bg-white p-3 rounded-lg shadow mt-4">
+        <h3 className="font-bold text-gray-800 mb-2 text-center text-sm">
+          Formas de Onda (CA)
+        </h3>
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          className="circuit-svg mx-auto border border-gray-200 rounded"
+        >
+          <line
+            x1="0"
+            y1={centerY}
+            x2={width}
+            y2={centerY}
+            stroke="#ccc"
+            strokeWidth="1"
+            strokeDasharray="5,5"
+          />
+          <path
+            d={voltagePath}
+            stroke="#ef4444"
+            strokeWidth="2"
+            fill="none"
+          />
+          <path d={currentPath} stroke="#3b82f6" strokeWidth="2" fill="none" />
+          <text x="10" y="15" fontSize="10" fill="#ef4444">
+            V(t)
+          </text>
+          <text x="10" y="28" fontSize="10" fill="#3b82f6">
+            I(t)
+          </text>
+          <text x="10" y="110" fontSize="9" fill="#666">
+            φ = {results.phase.toFixed(1)}° (
+            {results.phase > 0
+              ? "inductivo"
+              : results.phase < 0
+              ? "capacitivo"
+              : "resistivo"}
+            )
+          </text>
+        </svg>
+      </div>
+    );
+  };
+
+  const CircuitDiagram = () => {
+    if (currentType === "DC") return <CircuitDiagramDC />;
+    if (circuitConfig === "serie") return <CircuitDiagramSerie />;
+    if (circuitConfig === "paralelo") return <CircuitDiagramParalelo />;
+    if (circuitConfig === "mixto") return <CircuitDiagramMixto />;
+    return null;
+  };
+
+  const CircuitDiagramDC = () => (
+    <div className="bg-white p-3 rounded-lg shadow">
+      <h3 className="font-bold text-gray-800 mb-1 text-center text-sm">
+        Esquema - CD
+      </h3>
+      <p className="text-xs text-center text-gray-600 mb-2">
+        {getCircuitDescription()}
+      </p>
+      <svg viewBox="0 0 280 220" className="circuit-svg mx-auto">
+        <polygon points="25,55 21,62 29,62" fill="#3b82f6" />
+        <line x1="25" y1="62" x2="25" y2="74" stroke="#3b82f6" strokeWidth="2" />
+        <text x="15" y="88" fontSize="12" fill="#3b82f6" fontWeight="bold">
+          I
+        </text>
+        <line x1="40" y1="60" x2="40" y2="90" stroke="#333" strokeWidth="2" />
+        <circle
+          cx="40"
+          cy="110"
+          r="20"
+          stroke="#ef4444"
+          strokeWidth="2"
+          fill="white"
+        />
+        <line x1="36" y1="110" x2="44" y2="110" stroke="#ef4444" strokeWidth="2" />
+        <line x1="40" y1="106" x2="40" y2="114" stroke="#ef4444" strokeWidth="2" />
+        <text x="5" y="135" fontSize="11" fill="#666" fontWeight="bold">
+          {voltage}V
+        </text>
+        <line x1="40" y1="130" x2="40" y2="180" stroke="#333" strokeWidth="2" />
+        <line x1="40" y1="180" x2="240" y2="180" stroke="#333" strokeWidth="2" />
+        <line x1="240" y1="180" x2="240" y2="60" stroke="#333" strokeWidth="2" />
+        <line x1="40" y1="60" x2="90" y2="60" stroke="#333" strokeWidth="2" />
+        <path
+          d="M 90 60 L 95 56 L 105 64 L 115 56 L 125 64 L 135 56 L 145 64 L 155 56 L 160 60"
+          stroke="#10b981"
+          strokeWidth="2"
+          fill="none"
+        />
+        <text x="115" y="52" fontSize="10" fill="#10b981" fontWeight="bold">
+          R
+        </text>
+        <text x="110" y="75" fontSize="9" fill="#666">
+          {resistance}Ω
+        </text>
+        <line x1="160" y1="60" x2="240" y2="60" stroke="#333" strokeWidth="2" />
+        <g transform="translate(140, 180)">
+          <line x1="-6" y1="0" x2="6" y2="0" stroke="#666" strokeWidth="1.5" />
+          <line x1="-4" y1="4" x2="4" y2="4" stroke="#666" strokeWidth="1.5" />
+          <line x1="-3" y1="8" x2="3" y2="8" stroke="#666" strokeWidth="1.5" />
+        </g>
+      </svg>
+    </div>
+  );
+
+  const CircuitDiagramSerie = () => (
+    <div className="bg-white p-3 rounded-lg shadow">
+      <h3 className="font-bold text-gray-800 mb-1 text-center text-sm">
+        Esquema - SERIE (CA)
+      </h3>
+      <p className="text-xs text-center text-gray-600 mb-2">
+        {getCircuitDescription()}
+      </p>
+      <svg viewBox="0 0 280 220" className="circuit-svg mx-auto">
+        <polygon points="25,55 21,62 29,62" fill="#3b82f6" />
+        <line x1="25" y1="62" x2="25" y2="74" stroke="#3b82f6" strokeWidth="2" />
+        <text x="15" y="88" fontSize="12" fill="#3b82f6" fontWeight="bold">
+          I
+        </text>
+        <line x1="40" y1="60" x2="40" y2="90" stroke="#333" strokeWidth="2" />
+        <circle
+          cx="40"
+          cy="110"
+          r="20"
+          stroke="#ef4444"
+          strokeWidth="2"
+          fill="white"
+        />
+        <path
+          d="M 30 110 Q 35 103, 40 110 T 50 110"
+          stroke="#ef4444"
+          strokeWidth="2"
+          fill="none"
+        />
+        <text x="5" y="135" fontSize="11" fill="#666" fontWeight="bold">
+          {voltage}V
+        </text>
+        <line x1="40" y1="130" x2="40" y2="180" stroke="#333" strokeWidth="2" />
+        <line x1="40" y1="180" x2="240" y2="180" stroke="#333" strokeWidth="2" />
+        <line x1="240" y1="180" x2="240" y2="60" stroke="#333" strokeWidth="2" />
+        <line x1="40" y1="60" x2="70" y2="60" stroke="#333" strokeWidth="2" />
+        <path
+          d="M 70 60 L 74 57 L 78 63 L 82 57 L 86 63 L 90 57 L 94 63 L 98 57 L 102 60"
+          stroke="#10b981"
+          strokeWidth="2"
+          fill="none"
+        />
+        <text x="80" y="52" fontSize="10" fill="#10b981" fontWeight="bold">
+          R
+        </text>
+        <line x1="102" y1="60" x2="112" y2="60" stroke="#333" strokeWidth="2" />
+        {inductance > 0 ? (
+          <>
+            <path
+              d="M 112 60 A 4 4 0 0 1 116 60 A 4 4 0 0 1 120 60 A 4 4 0 0 1 124 60 A 4 4 0 0 1 128 60 A 4 4 0 0 1 132 60"
+              stroke="#f59e0b"
+              strokeWidth="2"
+              fill="none"
+            />
+            <text x="118" y="53" fontSize="10" fill="#f59e0b" fontWeight="bold">
+              L
+            </text>
+            <line x1="132" y1="60" x2="145" y2="60" stroke="#333" strokeWidth="2" />
+          </>
+        ) : (
+          <line x1="112" y1="60" x2="145" y2="60" stroke="#333" strokeWidth="2" />
+        )}
+        {capacitance > 0 ? (
+          <>
+            <line
+              x1="160"
+              y1="52"
+              x2="160"
+              y2="68"
+              stroke="#ec4899"
+              strokeWidth="3"
+            />
+            <line
+              x1="167"
+              y1="52"
+              x2="167"
+              y2="68"
+              stroke="#ec4899"
+              strokeWidth="3"
+            />
+            <line x1="145" y1="60" x2="160" y2="60" stroke="#333" strokeWidth="2" />
+            <line x1="167" y1="60" x2="180" y2="60" stroke="#333" strokeWidth="2" />
+            <text x="156" y="48" fontSize="10" fill="#ec4899" fontWeight="bold">
+              C
+            </text>
+            <line x1="180" y1="60" x2="240" y2="60" stroke="#333" strokeWidth="2" />
+          </>
+        ) : (
+          <line x1="145" y1="60" x2="240" y2="60" stroke="#333" strokeWidth="2" />
+        )}
+        <g transform="translate(140, 180)">
+          <line x1="-6" y1="0" x2="6" y2="0" stroke="#666" strokeWidth="1.5" />
+          <line x1="-4" y1="4" x2="4" y2="4" stroke="#666" strokeWidth="1.5" />
+          <line x1="-3" y1="8" x2="3" y2="8" stroke="#666" strokeWidth="1.5" />
+        </g>
+      </svg>
+    </div>
+  );
+
+  const CircuitDiagramParalelo = () => {
+    let lastComponentX = 90;
+    if (inductance > 0) lastComponentX = 160;
+    if (capacitance > 0) lastComponentX = 230;
+
+    return (
+      <div className="bg-white p-3 rounded-lg shadow">
+        <h3 className="font-bold text-gray-800 mb-1 text-center text-sm">
+          Esquema - PARALELO (CA)
+        </h3>
+        <p className="text-xs text-center text-gray-600 mb-2">
+          {getCircuitDescription()}
+        </p>
+        <svg viewBox="0 0 280 180" className="circuit-svg mx-auto">
+          <polygon points="15,35 11,42 19,42" fill="#3b82f6" />
+          <line x1="15" y1="42" x2="15" y2="54" stroke="#3b82f6" strokeWidth="2" />
+          <text x="5" y="68" fontSize="12" fill="#3b82f6" fontWeight="bold">
+            I
+          </text>
+          <circle
+            cx="30"
+            cy="90"
+            r="20"
+            stroke="#ef4444"
+            strokeWidth="2"
+            fill="white"
+          />
+          <path
+            d="M 18 90 Q 24 83, 30 90 T 42 90"
+            stroke="#ef4444"
+            strokeWidth="2"
+            fill="none"
+          />
+          <text x="5" y="115" fontSize="10" fill="#666" fontWeight="bold">
+            {voltage}V
+          </text>
+          <line x1="30" y1="70" x2="30" y2="40" stroke="#333" strokeWidth="2" />
+          <line
+            x1="30"
+            y1="40"
+            x2={lastComponentX}
+            y2="40"
+            stroke="#333"
+            strokeWidth="2"
+          />
+          <line x1="30" y1="110" x2="30" y2="140" stroke="#333" strokeWidth="2" />
+          <line
+            x1="30"
+            y1="140"
+            x2={lastComponentX}
+            y2="140"
+            stroke="#333"
+            strokeWidth="2"
+          />
+
+          <line x1="90" y1="40" x2="90" y2="60" stroke="#333" strokeWidth="1.5" />
+          <path
+            d="M 90 60 L 86 64 L 94 72 L 86 80 L 94 88 L 86 96 L 94 104 L 86 112 L 90 116"
+            stroke="#10b981"
+            strokeWidth="2"
+            fill="none"
+          />
+          <text x="98" y="90" fontSize="10" fill="#10b981" fontWeight="bold">
+            R
+          </text>
+          <line x1="90" y1="116" x2="90" y2="140" stroke="#333" strokeWidth="1.5" />
+
+          {inductance > 0 && (
+            <>
+              <line
+                x1="160"
+                y1="40"
+                x2="160"
+                y2="55"
+                stroke="#333"
+                strokeWidth="1.5"
+              />
+              <path
+                d="M 160 55 A 6 6 0 0 0 160 61 A 6 6 0 0 0 160 67 A 6 6 0 0 0 160 73 A 6 6 0 0 0 160 79 A 6 6 0 0 0 160 85 A 6 6 0 0 0 160 91 A 6 6 0 0 0 160 97 A 6 6 0 0 0 160 103 A 6 6 0 0 0 160 109 A 6 6 0 0 0 160 115"
+                stroke="#f59e0b"
+                strokeWidth="2"
+                fill="none"
+              />
+              <text x="168" y="90" fontSize="10" fill="#f59e0b" fontWeight="bold">
+                L
+              </text>
+              <line
+                x1="160"
+                y1="115"
+                x2="160"
+                y2="140"
+                stroke="#333"
+                strokeWidth="1.5"
+              />
+            </>
+          )}
+
+          {capacitance > 0 && (
+            <>
+              <line
+                x1="230"
+                y1="40"
+                x2="230"
+                y2="75"
+                stroke="#333"
+                strokeWidth="1.5"
+              />
+              <line
+                x1="222"
+                y1="87"
+                x2="238"
+                y2="87"
+                stroke="#ec4899"
+                strokeWidth="4"
+              />
+              <line
+                x1="222"
+                y1="95"
+                x2="238"
+                y2="95"
+                stroke="#ec4899"
+                strokeWidth="4"
+              />
+              <text x="242" y="87" fontSize="10" fill="#ec4899" fontWeight="bold">
+                C
+              </text>
+              <line
+                x1="230"
+                y1="95"
+                x2="230"
+                y2="140"
+                stroke="#333"
+                strokeWidth="1.5"
+              />
+            </>
+          )}
+
+          <g transform="translate(140, 140)">
+            <line x1="-8" y1="0" x2="8" y2="0" stroke="#666" strokeWidth="1.5" />
+            <line x1="-6" y1="4" x2="6" y2="4" stroke="#666" strokeWidth="1.5" />
+            <line x1="-4" y1="8" x2="4" y2="8" stroke="#666" strokeWidth="1.5" />
+          </g>
+        </svg>
+      </div>
+    );
+  };
+
+  const CircuitDiagramMixto = () => {
+    if (mixedConfig === "R-parallel-LC") return <CircuitMixto_R_parallel_LC />;
+    if (mixedConfig === "L-parallel-RC") return <CircuitMixto_L_parallel_RC />;
+    if (mixedConfig === "C-parallel-RL") return <CircuitMixto_C_parallel_RL />;
+    return null;
+  };
+
+  const CircuitMixto_R_parallel_LC = () => (
+    <div className="bg-white p-3 rounded-lg shadow">
+      <h3 className="font-bold text-gray-800 mb-1 text-center text-sm">
+        Circuito MIXTO
+      </h3>
+      <p className="text-xs text-center text-gray-600 mb-2">
+        {getCircuitDescription()}
+      </p>
+      <svg viewBox="0 0 260 200" className="circuit-svg mx-auto">
+        <polygon points="15,40 11,47 19,47" fill="#3b82f6" />
+        <line x1="15" y1="47" x2="15" y2="59" stroke="#3b82f6" strokeWidth="2" />
+        <text x="5" y="73" fontSize="12" fill="#3b82f6" fontWeight="bold">
+          I
+        </text>
+        <circle
+          cx="30"
+          cy="100"
+          r="18"
+          stroke="#ef4444"
+          strokeWidth="2"
+          fill="white"
+        />
+        <path
+          d="M 18 100 Q 24 93, 30 100 T 42 100"
+          stroke="#ef4444"
+          strokeWidth="2"
+          fill="none"
+        />
+        <text x="5" y="125" fontSize="10" fill="#666" fontWeight="bold">
+          {voltage}V
+        </text>
+        <line x1="30" y1="82" x2="30" y2="48" stroke="#333" strokeWidth="2" />
+        <line x1="30" y1="48" x2="180" y2="48" stroke="#333" strokeWidth="2" />
+        <line x1="30" y1="118" x2="30" y2="155" stroke="#333" strokeWidth="2" />
+        <line x1="30" y1="155" x2="180" y2="155" stroke="#333" strokeWidth="2" />
+
+        <line x1="80" y1="48" x2="80" y2="62" stroke="#333" strokeWidth="1.5" />
+        <path
+          d="M 80 62 L 76 66 L 84 74 L 76 82 L 84 90 L 76 98 L 84 106 L 76 114 L 80 118"
+          stroke="#10b981"
+          strokeWidth="2"
+          fill="none"
+        />
+        <text x="87" y="92" fontSize="9" fill="#10b981" fontWeight="bold">
+          R
+        </text>
+        <line x1="80" y1="118" x2="80" y2="155" stroke="#333" strokeWidth="1.5" />
+
+        <line x1="180" y1="48" x2="180" y2="70" stroke="#333" strokeWidth="1.5" />
+        {inductance > 0 && (
+          <>
+            <path
+              d="M 180 70 A 5 5 0 0 0 180 75 A 5 5 0 0 0 180 80 A 5 5 0 0 0 180 85 A 5 5 0 0 0 180 90 A 5 5 0 0 0 180 95"
+              stroke="#f59e0b"
+              strokeWidth="2"
+              fill="none"
+            />
+            <text x="187" y="82" fontSize="9" fill="#f59e0b" fontWeight="bold">
+              L
+            </text>
+            <line x1="180" y1="95" x2="180" y2="108" stroke="#333" strokeWidth="1.5" />
+          </>
+        )}
+        {capacitance > 0 && (
+          <>
+            <line
+              x1="173"
+              y1="120"
+              x2="187"
+              y2="120"
+              stroke="#ec4899"
+              strokeWidth="3.5"
+            />
+            <line
+              x1="173"
+              y1="128"
+              x2="187"
+              y2="128"
+              stroke="#ec4899"
+              strokeWidth="3.5"
+            />
+            <text x="191" y="120" fontSize="9" fill="#ec4899" fontWeight="bold">
+              C
+            </text>
+            <line
+              x1="180"
+              y1="128"
+              x2="180"
+              y2="155"
+              stroke="#333"
+              strokeWidth="1.5"
+            />
+          </>
+        )}
+
+        <g transform="translate(130, 155)">
+          <line x1="-7" y1="0" x2="7" y2="0" stroke="#666" strokeWidth="1.5" />
+          <line x1="-5" y1="4" x2="5" y2="4" stroke="#666" strokeWidth="1.5" />
+          <line x1="-3" y1="8" x2="3" y2="8" stroke="#666" strokeWidth="1.5" />
+        </g>
+      </svg>
+    </div>
+  );
+
+  const CircuitMixto_L_parallel_RC = () => (
+    <div className="bg-white p-3 rounded-lg shadow">
+      <h3 className="font-bold text-gray-800 mb-1 text-center text-sm">
+        Circuito MIXTO
+      </h3>
+      <p className="text-xs text-center text-gray-600 mb-2">
+        {getCircuitDescription()}
+      </p>
+      <svg viewBox="0 0 260 200" className="circuit-svg mx-auto">
+        <polygon points="15,40 11,47 19,47" fill="#3b82f6" />
+        <line x1="15" y1="47" x2="15" y2="59" stroke="#3b82f6" strokeWidth="2" />
+        <text x="5" y="73" fontSize="12" fill="#3b82f6" fontWeight="bold">
+          I
+        </text>
+        <circle
+          cx="30"
+          cy="100"
+          r="18"
+          stroke="#ef4444"
+          strokeWidth="2"
+          fill="white"
+        />
+        <path
+          d="M 18 100 Q 24 93, 30 100 T 42 100"
+          stroke="#ef4444"
+          strokeWidth="2"
+          fill="none"
+        />
+        <text x="5" y="125" fontSize="10" fill="#666" fontWeight="bold">
+          {voltage}V
+        </text>
+        <line x1="30" y1="82" x2="30" y2="48" stroke="#333" strokeWidth="2" />
+        <line x1="30" y1="48" x2="180" y2="48" stroke="#333" strokeWidth="2" />
+        <line x1="30" y1="118" x2="30" y2="155" stroke="#333" strokeWidth="2" />
+        <line x1="30" y1="155" x2="180" y2="155" stroke="#333" strokeWidth="2" />
+
+        {inductance > 0 && (
+          <>
+            <line x1="80" y1="48" x2="80" y2="62" stroke="#333" strokeWidth="1.5" />
+            <path
+              d="M 80 62 A 6 6 0 0 0 80 68 A 6 6 0 0 0 80 74 A 6 6 0 0 0 80 80 A 6 6 0 0 0 80 86 A 6 6 0 0 0 80 92 A 6 6 0 0 0 80 98 A 6 6 0 0 0 80 104 A 6 6 0 0 0 80 110 A 6 6 0 0 0 80 116 A 6 6 0 0 0 80 122"
+              stroke="#f59e0b"
+              strokeWidth="2"
+              fill="none"
+            />
+            <text x="87" y="92" fontSize="9" fill="#f59e0b" fontWeight="bold">
+              L
+            </text>
+            <line x1="80" y1="122" x2="80" y2="155" stroke="#333" strokeWidth="1.5" />
+          </>
+        )}
+
+        <line x1="180" y1="48" x2="180" y2="66" stroke="#333" strokeWidth="1.5" />
+        <path
+          d="M 180 66 L 176 70 L 184 78 L 176 86 L 184 94 L 176 102 L 180 106"
+          stroke="#10b981"
+          strokeWidth="2"
+          fill="none"
+        />
+        <text x="187" y="86" fontSize="9" fill="#10b981" fontWeight="bold">
+          R
+        </text>
+        <line x1="180" y1="106" x2="180" y2="116" stroke="#333" strokeWidth="1.5" />
+        {capacitance > 0 && (
+          <>
+            <line
+              x1="173"
+              y1="125"
+              x2="187"
+              y2="125"
+              stroke="#ec4899"
+              strokeWidth="3.5"
+            />
+            <line
+              x1="173"
+              y1="133"
+              x2="187"
+              y2="133"
+              stroke="#ec4899"
+              strokeWidth="3.5"
+            />
+            <text x="191" y="125" fontSize="9" fill="#ec4899" fontWeight="bold">
+              C
+            </text>
+            <line
+              x1="180"
+              y1="133"
+              x2="180"
+              y2="155"
+              stroke="#333"
+              strokeWidth="1.5"
+            />
+          </>
+        )}
+
+        <g transform="translate(130, 155)">
+          <line x1="-7" y1="0" x2="7" y2="0" stroke="#666" strokeWidth="1.5" />
+          <line x1="-5" y1="4" x2="5" y2="4" stroke="#666" strokeWidth="1.5" />
+          <line x1="-3" y1="8" x2="3" y2="8" stroke="#666" strokeWidth="1.5" />
+        </g>
+      </svg>
+    </div>
+  );
+
+  const CircuitMixto_C_parallel_RL = () => (
+    <div className="bg-white p-3 rounded-lg shadow">
+      <h3 className="font-bold text-gray-800 mb-1 text-center text-sm">
+        Circuito MIXTO
+      </h3>
+      <p className="text-xs text-center text-gray-600 mb-2">
+        {getCircuitDescription()}
+      </p>
+      <svg viewBox="0 0 260 200" className="circuit-svg mx-auto">
+        <polygon points="15,40 11,47 19,47" fill="#3b82f6" />
+        <line x1="15" y1="47" x2="15" y2="59" stroke="#3b82f6" strokeWidth="2" />
+        <text x="5" y="73" fontSize="12" fill="#3b82f6" fontWeight="bold">
+          I
+        </text>
+        <circle
+          cx="30"
+          cy="100"
+          r="18"
+          stroke="#ef4444"
+          strokeWidth="2"
+          fill="white"
+        />
+        <path
+          d="M 18 100 Q 24 93, 30 100 T 42 100"
+          stroke="#ef4444"
+          strokeWidth="2"
+          fill="none"
+        />
+        <text x="5" y="125" fontSize="10" fill="#666" fontWeight="bold">
+          {voltage}V
+        </text>
+        <line x1="30" y1="82" x2="30" y2="48" stroke="#333" strokeWidth="2" />
+        <line x1="30" y1="48" x2="180" y2="48" stroke="#333" strokeWidth="2" />
+        <line x1="30" y1="118" x2="30" y2="155" stroke="#333" strokeWidth="2" />
+        <line x1="30" y1="155" x2="180" y2="155" stroke="#333" strokeWidth="2" />
+
+        {capacitance > 0 && (
+          <>
+            <line x1="80" y1="48" x2="80" y2="85" stroke="#333" strokeWidth="1.5" />
+            <line
+              x1="73"
+              y1="96"
+              x2="87"
+              y2="96"
+              stroke="#ec4899"
+              strokeWidth="3.5"
+            />
+            <line
+              x1="73"
+              y1="104"
+              x2="87"
+              y2="104"
+              stroke="#ec4899"
+              strokeWidth="3.5"
+            />
+            <text x="91" y="96" fontSize="9" fill="#ec4899" fontWeight="bold">
+              C
+            </text>
+            <line x1="80" y1="104" x2="80" y2="155" stroke="#333" strokeWidth="1.5" />
+          </>
+        )}
+
+        <line x1="180" y1="48" x2="180" y2="66" stroke="#333" strokeWidth="1.5" />
+        <path
+          d="M 180 66 L 176 70 L 184 78 L 176 86 L 184 94 L 176 102 L 180 106"
+          stroke="#10b981"
+          strokeWidth="2"
+          fill="none"
+        />
+        <text x="187" y="86" fontSize="9" fill="#10b981" fontWeight="bold">
+          R
+        </text>
+        <line x1="180" y1="106" x2="180" y2="116" stroke="#333" strokeWidth="1.5" />
+        {inductance > 0 && (
+          <>
+            <path
+              d="M 180 116 A 5 5 0 0 0 180 121 A 5 5 0 0 0 180 126 A 5 5 0 0 0 180 131 A 5 5 0 0 0 180 136 A 5 5 0 0 0 180 141"
+              stroke="#f59e0b"
+              strokeWidth="2"
+              fill="none"
+            />
+            <text x="187" y="128" fontSize="9" fill="#f59e0b" fontWeight="bold">
+              L
+            </text>
+            <line x1="180" y1="141" x2="180" y2="155" stroke="#333" strokeWidth="1.5" />
+          </>
+        )}
+
+        <g transform="translate(130, 155)">
+          <line x1="-7" y1="0" x2="7" y2="0" stroke="#666" strokeWidth="1.5" />
+          <line x1="-5" y1="4" x2="5" y2="4" stroke="#666" strokeWidth="1.5" />
+          <line x1="-3" y1="8" x2="3" y2="8" stroke="#666" strokeWidth="1.5" />
+        </g>
+      </svg>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 p-4 md:p-6">
+      <div className="max-w-7xl mx-auto">
+        <div className="bg-white rounded-2xl shadow-2xl p-4 md:p-8">
+          <div className="flex items-center justify-center gap-3 mb-6">
+            <ZapIcon size={32} className="text-yellow-500" />
+            <h1 className="text-2xl md:text-4xl font-bold text-gray-800">
+              Ley de Ohm - Simulador
+            </h1>
+          </div>
+
+          <div className="mb-4 flex flex-col sm:flex-row justify-center gap-3">
+            <button
+              onClick={() => {
+                setCurrentType("DC");
+                setCircuitConfig("serie");
+                resetSimulator();
+              }}
+              className={`flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm ${
+                currentType === "DC"
+                  ? "bg-blue-600 text-white shadow-lg scale-105"
+                  : "bg-gray-200 text-gray-700 hover:bg-gray-300"
+              }`}
+            >
+              <BatteryIcon size={20} /> Corriente Directa (CD)
+            </button>
+            <button
+              onClick={() => {
+                setCurrentType("AC");
+                resetSimulator();
+              }}
+              className={`flex items-center justify-center gap-2 px-4 py-2 rounded-lg font-semibold text-sm ${
+                currentType === "AC"
+                  ? "bg-purple-600 text-white shadow-lg scale-105"
+                  : "bg-gray-200 text-gray-700 hover:bg-gray-300"
+              }`}
+            >
+              <ActivityIcon size={20} /> Corriente Alterna (CA)
+            </button>
+          </div>
+
+          {currentType === "AC" && (
+            <div className="mb-4 p-3 bg-indigo-50 rounded-lg border-2 border-indigo-200">
+              <h3 className="font-bold text-indigo-800 mb-2 text-center text-sm">
+                Configuración:
+              </h3>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  onClick={() => {
+                    setCircuitConfig("serie");
+                    resetSimulator();
+                  }}
+                  className={`px-3 py-2 rounded-lg font-semibold text-sm ${
+                    circuitConfig === "serie"
+                      ? "bg-indigo-600 text-white"
+                      : "bg-white border-2 border-indigo-300"
+                  }`}
+                >
+                  Serie
+                </button>
+                <button
+                  onClick={() => {
+                    setCircuitConfig("paralelo");
+                    resetSimulator();
+                  }}
+                  className={`px-3 py-2 rounded-lg font-semibold text-sm ${
+                    circuitConfig === "paralelo"
+                      ? "bg-indigo-600 text-white"
+                      : "bg-white border-2 border-indigo-300"
+                  }`}
+                >
+                  Paralelo
+                </button>
+                <button
+                  onClick={() => {
+                    setCircuitConfig("mixto");
+                    resetSimulator();
+                  }}
+                  className={`px-3 py-2 rounded-lg font-semibold text-sm ${
+                    circuitConfig === "mixto"
+                      ? "bg-indigo-600 text-white"
+                      : "bg-white border-2 border-indigo-300"
+                  }`}
+                >
+                  Mixto
+                </button>
+              </div>
+            </div>
+          )}
+
+          {currentType === "AC" && circuitConfig === "mixto" && (
+            <div className="mb-4 p-2 bg-green-50 rounded-lg border border-green-200">
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  onClick={() => {
+                    setMixedConfig("R-parallel-LC");
+                    resetSimulator();
+                  }}
+                  className={`px-2 py-1 rounded text-xs ${
+                    mixedConfig === "R-parallel-LC"
+                      ? "bg-green-600 text-white"
+                      : "bg-white border border-green-300"
+                  }`}
+                >
+                  R || (L-C)
+                </button>
+                <button
+                  onClick={() => {
+                    setMixedConfig("L-parallel-RC");
+                    resetSimulator();
+                  }}
+                  className={`px-2 py-1 rounded text-xs ${
+                    mixedConfig === "L-parallel-RC"
+                      ? "bg-green-600 text-white"
+                      : "bg-white border border-green-300"
+                  }`}
+                >
+                  L || (R-C)
+                </button>
+                <button
+                  onClick={() => {
+                    setMixedConfig("C-parallel-RL");
+                    resetSimulator();
+                  }}
+                  className={`px-2 py-1 rounded text-xs ${
+                    mixedConfig === "C-parallel-RL"
+                      ? "bg-green-600 text-white"
+                      : "bg-white border border-green-300"
+                  }`}
+                >
+                  C || (R-L)
+                </button>
+              </div>
+            </div>
+          )}
+
+          {currentType === "AC" && (
+            <div className="mb-4 p-2 bg-amber-50 rounded-lg border border-amber-200">
+              <div className="flex items-center gap-2 mb-1">
+                <BookOpenIcon size={14} className="text-amber-700" />
+                <span className="font-bold text-amber-800 text-xs">
+                  Casos Predefinidos:
+                </span>
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-1">
+                {Object.entries(presetCases).map(([key, preset]) => (
+                  <button
+                    key={key}
+                    onClick={() => loadPreset(key)}
+                    className="px-2 py-1 bg-white rounded text-xs hover:bg-amber-100 border border-amber-300"
+                  >
+                    {preset.desc}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="grid lg:grid-cols-3 gap-4">
+            <div
+              className="lg:col-span-1 bg-gray-50 p-4 rounded-xl overflow-y-auto"
+              style={{ maxHeight: "750px" }}
+            >
+              <h2 className="text-lg font-bold text-gray-800 mb-3">
+                Parámetros
+              </h2>
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-1">
+                    Voltaje: {voltage} V
+                  </label>
+                  <input
+                    type="range"
+                    min="1"
+                    max="240"
+                    value={voltage}
+                    onChange={(e) => {
+                      setVoltage(Number(e.target.value));
+                      resetSimulator();
+                    }}
+                    className="w-full h-2 bg-blue-200 rounded-lg cursor-pointer"
+                  />
+                </div>
+                <div>
+                  <label className="block text-sm font-semibold text-gray-700 mb-1">
+                    Resistencia: {resistance} Ω
+                  </label>
+                  <input
+                    type="range"
+                    min="1"
+                    max="1000"
+                    value={resistance}
+                    onChange={(e) => {
+                      setResistance(Number(e.target.value));
+                      resetSimulator();
+                    }}
+                    className="w-full h-2 bg-green-200 rounded-lg cursor-pointer"
+                  />
+                </div>
+                {currentType === "AC" && (
+                  <>
+                    <div>
+                      <label className="block text-sm font-semibold text-gray-700 mb-1">
+                        Frecuencia: {frequency} Hz
+                      </label>
+                      <input
+                        type="range"
+                        min="50"
+                        max="400"
+                        value={frequency}
+                        onChange={(e) => {
+                          setFrequency(Number(e.target.value));
+                          resetSimulator();
+                        }}
+                        className="w-full h-2 bg-purple-200 rounded-lg cursor-pointer"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-semibold text-gray-700 mb-1">
+                        Inductancia: {inductance} mH
+                      </label>
+                      <input
+                        type="range"
+                        min="0"
+                        max="500"
+                        value={inductance}
+                        onChange={(e) => {
+                          setInductance(Number(e.target.value));
+                          resetSimulator();
+                        }}
+                        className="w-full h-2 bg-orange-200 rounded-lg cursor-pointer"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-semibold text-gray-700 mb-1">
+                        Capacitancia: {capacitance} µF
+                      </label>
+                      <input
+                        type="range"
+                        min="0"
+                        max="500"
+                        value={capacitance}
+                        onChange={(e) => {
+                          setCapacitance(Number(e.target.value));
+                          resetSimulator();
+                        }}
+                        className="w-full h-2 bg-pink-200 rounded-lg cursor-pointer"
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {currentType === "AC" && (
+                <div className="mt-3 p-2 bg-purple-50 rounded-lg border border-purple-200">
+                  <h3 className="font-bold text-purple-800 mb-1 text-xs">
+                    Valores calculados:
+                  </h3>
+                  <div className="text-xs text-purple-900 space-y-0.5">
+                    <p>
+                      X<sub>L</sub> = {formatNumber(results.xl, 2)} Ω
+                    </p>
+                    <p>
+                      X<sub>C</sub> = {formatNumber(results.xc, 2)} Ω
+                    </p>
+                    <p>X = {formatNumber(results.reactance, 2)} Ω</p>
+                    <p>|Z| = {formatNumber(results.impedance, 2)} Ω</p>
+                    <p>φ = {results.phase.toFixed(2)}°</p>
+                    <p className="font-bold">
+                      FP = cos(φ) = {results.powerFactor.toFixed(3)}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <div className="mt-3">
+                <CircuitDiagram />
+              </div>
+              {currentType === "AC" && (
+                <>
+                  <PhasorDiagram />
+                  <PowerTriangle />
+                </>
+              )}
+            </div>
+
+            <div className="lg:col-span-2 space-y-4">
+              <div className="bg-indigo-50 p-4 rounded-xl">
+                <h2 className="text-lg font-bold text-gray-800 mb-3">
+                  Calcula los Valores
+                </h2>
+                <div className="space-y-3">
+                  <div className="bg-white p-3 rounded-lg shadow">
+                    <label className="block text-sm font-semibold text-gray-700 mb-1">
+                      Corriente (I)?
+                      <span
+                        className={`text-xs ml-2 px-2 py-0.5 rounded ${
+                          attempts.current === 0
+                            ? "bg-gray-100 text-gray-600"
+                            : attempts.current === 1
+                            ? "bg-blue-100 text-blue-700"
+                            : "bg-orange-100 text-orange-700"
+                        }`}
+                      >
+                        Intento {attempts.current} de 2
+                      </span>
+                    </label>
+                    <div className="flex gap-2 items-center">
+                      <input
+                        type="number"
+                        step="0.001"
+                        value={userCurrent}
+                        onChange={(e) => setUserCurrent(e.target.value)}
+                        placeholder="Tu respuesta"
+                        className="flex-1 px-3 py-2 text-sm border-2 border-gray-300 rounded-lg focus:border-blue-500 focus:outline-none"
+                      />
+                      <span className="text-gray-700 font-semibold text-sm">A</span>
+                    </div>
+                    {showFeedback && <FeedbackBox feedback={getCurrentFeedback()} />}
+                  </div>
+
+                  {currentType === "AC" && (
+                    <>
+                      <div className="bg-white p-3 rounded-lg shadow">
+                        <label className="block text-sm font-semibold text-gray-700 mb-1">
+                          Impedancia (|Z|)?
+                          <span
+                            className={`text-xs ml-2 px-2 py-0.5 rounded ${
+                              attempts.impedance === 0
+                                ? "bg-gray-100 text-gray-600"
+                                : attempts.impedance === 1
+                                ? "bg-blue-100 text-blue-700"
+                                : "bg-orange-100 text-orange-700"
+                            }`}
+                          >
+                            Intento {attempts.impedance} de 2
+                          </span>
+                        </label>
+                        <div className="flex gap-2 items-center">
+                          <input
+                            type="number"
+                            step="0.1"
+                            value={userImpedance}
+                            onChange={(e) => setUserImpedance(e.target.value)}
+                            placeholder="Tu respuesta"
+                            className="flex-1 px-3 py-2 text-sm border-2 border-gray-300 rounded-lg focus:border-blue-500 focus:outline-none"
+                          />
+                          <span className="text-gray-700 font-semibold text-sm">
+                            Ω
+                          </span>
+                        </div>
+                        {showFeedback && (
+                          <FeedbackBox feedback={getImpedanceFeedback()} />
+                        )}
+                      </div>
+
+                      <div className="bg-white p-3 rounded-lg shadow">
+                        <label className="block text-sm font-semibold text-gray-700 mb-1">
+                          Ángulo de fase (φ)?
+                          <span
+                            className={`text-xs ml-2 px-2 py-0.5 rounded ${
+                              attempts.phase === 0
+                                ? "bg-gray-100 text-gray-600"
+                                : attempts.phase === 1
+                                ? "bg-blue-100 text-blue-700"
+                                : "bg-orange-100 text-orange-700"
+                            }`}
+                          >
+                            Intento {attempts.phase} de 2
+                          </span>
+                        </label>
+                        <div className="flex gap-2 items-center">
+                          <input
+                            type="number"
+                            step="0.1"
+                            value={userPhase}
+                            onChange={(e) => setUserPhase(e.target.value)}
+                            placeholder="Tu respuesta"
+                            className="flex-1 px-3 py-2 text-sm border-2 border-gray-300 rounded-lg focus:border-blue-500 focus:outline-none"
+                          />
+                          <span className="text-gray-700 font-semibold text-sm">°</span>
+                        </div>
+                        {showFeedback && <FeedbackBox feedback={getPhaseFeedback()} />}
+                      </div>
+                    </>
+                  )}
+
+                  <div className="bg-white p-3 rounded-lg shadow">
+                    <label className="block text-sm font-semibold text-gray-700 mb-1">
+                      Potencia {currentType === "DC" ? "(P)" : "Activa (P)"}?
+                      <span
+                        className={`text-xs ml-2 px-2 py-0.5 rounded ${
+                          attempts.power === 0
+                            ? "bg-gray-100 text-gray-600"
+                            : attempts.power === 1
+                            ? "bg-blue-100 text-blue-700"
+                            : "bg-orange-100 text-orange-700"
+                        }`}
+                      >
+                        Intento {attempts.power} de 2
+                      </span>
+                    </label>
+                    <div className="flex gap-2 items-center">
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={userPower}
+                        onChange={(e) => setUserPower(e.target.value)}
+                        placeholder="Tu respuesta"
+                        className="flex-1 px-3 py-2 text-sm border-2 border-gray-300 rounded-lg focus:border-blue-500 focus:outline-none"
+                      />
+                      <span className="text-gray-700 font-semibold text-sm">W</span>
+                    </div>
+                    {showFeedback && <FeedbackBox feedback={getPowerFeedback()} />}
+                  </div>
+                </div>
+
+                <div className="flex gap-3 mt-4">
+                  <button
+                    onClick={checkAnswers}
+                    className="flex-1 bg-gradient-to-r from-blue-600 to-indigo-600 text-white py-3 rounded-lg font-bold hover:from-blue-700 hover:to-indigo-700 transition-all shadow-lg"
+                  >
+                    ✓ Verificar Respuestas
+                  </button>
+                  <button
+                    onClick={resetSimulator}
+                    className="flex-1 bg-gray-300 text-gray-700 py-3 rounded-lg font-bold hover:bg-gray-400 transition-all"
+                  >
+                    ↻ Reintentar
+                  </button>
+                </div>
+              </div>
+
+              {currentType === "DC" ? <WaveformDisplayDC /> : <WaveformDisplay />}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.render(<OhmLawSimulatorEnhanced />, document.getElementById("root"));
+</script>
+</body>
+</html>
